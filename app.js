@@ -43,6 +43,11 @@
     settingsStatus: $('settingsStatus'),
     modelPillLabel: $('modelPillLabel'),
     modelPill: $('modelPill'),
+    themeBtn: $('themeBtn'),
+    panelView: $('panelView'),
+    panelTitle: $('panelTitle'),
+    panelBody: $('panelBody'),
+    panelBackBtn: $('panelBackBtn'),
   };
 
   // ---------- 存储 ----------
@@ -110,11 +115,17 @@
   function showWelcome() {
     els.welcomeView.classList.remove('hidden');
     els.chatView.classList.add('hidden');
+    els.panelView.classList.add('hidden');
+    document.body.classList.remove('panel-open');
+    activateNav(null);
     els.topbarTitle.textContent = '新对话';
   }
 
   function showChat() {
     els.welcomeView.classList.add('hidden');
+    els.panelView.classList.add('hidden');
+    document.body.classList.remove('panel-open');
+    activateNav(null);
     els.chatView.classList.remove('hidden');
   }
 
@@ -510,6 +521,431 @@
     }
   }
 
+  // ---------- 主题（深/浅色） ----------
+  const THEME_KEY = 'geminiChat.theme';
+
+  function applyTheme(theme, persist) {
+    if (theme !== 'dark' && theme !== 'light') theme = 'light';
+    if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    else document.documentElement.removeAttribute('data-theme');
+    if (persist !== false) {
+      try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    }
+    renderThemeBtn();
+  }
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+
+  function renderThemeBtn() {
+    if (!els.themeBtn) return;
+    const dark = currentTheme() === 'dark';
+    els.themeBtn.innerHTML = dark
+      ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
+      : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    els.themeBtn.title = dark ? '切换到浅色' : '切换到深色';
+  }
+
+  function toggleTheme() {
+    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  }
+
+  // ---------- 个性化设置（本地可调） ----------
+  const PREFS_KEY = 'geminiChat.prefs';
+  const defaultPrefs = { fontSize: 15.5, enterToSend: true, showSuggestions: true };
+  const prefs = (function () {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY);
+      if (raw) return Object.assign({}, defaultPrefs, JSON.parse(raw));
+    } catch (e) {}
+    return Object.assign({}, defaultPrefs);
+  })();
+
+  function savePrefs() {
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
+    applyPrefs();
+  }
+
+  function applyPrefs() {
+    document.documentElement.style.setProperty('--msg-font-size', prefs.fontSize + 'px');
+    const cardsEl = document.querySelector('.prompt-cards');
+    if (cardsEl) cardsEl.classList.toggle('hidden', !prefs.showSuggestions);
+  }
+
+  // ---------- 侧栏功能页 ----------
+  let activePanel = null;
+
+  const PANEL_META = {
+    library: { title: '资料库', render: renderLibraryPanel },
+    images: { title: '图片', render: renderImagesPanel },
+    scheduled: { title: '定时任务', render: renderScheduledPanel },
+    customize: { title: '个性化', render: renderCustomizePanel },
+    videos: { title: '视频', render: renderVideosPanel },
+    notebooks: { title: '笔记本', render: renderNotebooksPanel },
+    'new-notebook': { title: '新建笔记本', render: renderNewNotebookPanel },
+  };
+
+  function openPanel(key) {
+    const meta = PANEL_META[key];
+    if (!meta) return;
+    activePanel = key;
+    document.body.classList.add('panel-open');
+    els.welcomeView.classList.add('hidden');
+    els.chatView.classList.add('hidden');
+    els.panelView.classList.remove('hidden');
+    els.panelTitle.textContent = meta.title;
+    els.panelBody.innerHTML = '';
+    els.panelBody.appendChild(meta.render());
+    activateNav(key);
+    closeSidebar();
+  }
+
+  function closePanel() {
+    activePanel = null;
+    document.body.classList.remove('panel-open');
+    els.panelView.classList.add('hidden');
+    activateNav(null);
+    const chat = currentChat();
+    if (chat) { showChat(); }
+    else { showWelcome(); }
+  }
+
+  function activateNav(key) {
+    document.querySelectorAll('.nav-item').forEach(item => {
+      item.classList.toggle('active', item.dataset.nav === key);
+    });
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function panelEmpty(iconSvg, text, sub) {
+    const box = el('div', 'panel-empty');
+    box.innerHTML = iconSvg;
+    box.appendChild(el('div', '', text));
+    if (sub) box.appendChild(el('div', 'panel-note', sub));
+    return box;
+  }
+
+  function timeAgo(ts) {
+    if (!ts) return '';
+    const diff = Date.now() - ts;
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return '刚刚';
+    if (min < 60) return min + ' 分钟前';
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return hr + ' 小时前';
+    const d = new Date(ts);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+
+  // 资料库：展示全部历史对话
+  function renderLibraryPanel() {
+    const wrap = document.createDocumentFragment();
+    const all = state.chats.slice().reverse();
+    if (!all.length) {
+      wrap.appendChild(panelEmpty(
+        '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+        '还没有对话', '在聊天里发第一条消息，就会出现在这里。'));
+      return wrap;
+    }
+
+    // 搜索框
+    const search = el('div', 'panel-search');
+    search.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>';
+    const inp = el('input');
+    inp.type = 'search';
+    inp.placeholder = '搜索对话';
+    search.appendChild(inp);
+    wrap.appendChild(search);
+
+    const listBox = el('div', 'panel-list');
+    wrap.appendChild(listBox);
+
+    function draw(filter) {
+      listBox.innerHTML = '';
+      const f = (filter || '').trim().toLowerCase();
+      const list = all.filter(c => !f || (c.title || '').toLowerCase().includes(f) ||
+        c.messages.some(m => (m.content || '').toLowerCase().includes(f)));
+      if (!list.length) {
+        listBox.appendChild(el('div', 'panel-note', '没有匹配的对话。'));
+        return;
+      }
+      list.forEach(chat => {
+        const card = el('div', 'panel-card');
+        const main = el('div', 'panel-card-main');
+        main.appendChild(el('div', 'panel-card-title', chat.title || '新对话'));
+        main.appendChild(el('div', 'panel-card-sub', chat.messages.length + ' 条消息 · ' + timeAgo(chat.createdAt)));
+        const actions = el('div', 'panel-card-actions');
+        const openBtn = el('button', 'panel-btn primary', '打开');
+        openBtn.addEventListener('click', () => {
+          closePanel();
+          switchChat(chat.id);
+        });
+        actions.appendChild(openBtn);
+        card.appendChild(main);
+        card.appendChild(actions);
+        listBox.appendChild(card);
+      });
+    }
+
+    inp.addEventListener('input', () => draw(inp.value));
+    draw('');
+    return wrap;
+  }
+
+  // 图片：汇总对话里 Markdown 图片语法
+  function renderImagesPanel() {
+    const wrap = document.createDocumentFragment();
+    const imgs = [];
+    state.chats.forEach(c => c.messages.forEach(m => {
+      if (m.role !== 'assistant') return;
+      const re = /!\[([^\]]*)\]\(([^)\s]+)/g;
+      let hit;
+      while ((hit = re.exec(m.content || ''))) imgs.push({ alt: hit[1] || '图片', url: hit[2], title: c.title });
+    }));
+    if (!imgs.length) {
+      wrap.appendChild(panelEmpty(
+        '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>',
+        '还没有图片', '对话中出现的图片会收集在这里。'));
+      return wrap;
+    }
+    const grid = el('div', 'panel-img-grid');
+    imgs.slice(-24).reverse().forEach(it => {
+      const box = el('div', 'panel-img');
+      const img = document.createElement('img');
+      img.src = it.url; img.alt = it.alt; img.loading = 'lazy';
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:14px';
+      img.onerror = () => { img.remove(); box.textContent = it.alt; };
+      box.appendChild(img);
+      grid.appendChild(box);
+    });
+    wrap.appendChild(grid);
+    wrap.appendChild(el('div', 'panel-note', '共 ' + imgs.length + ' 张，来自对话内容。'));
+    return wrap;
+  }
+
+  // 视频：汇总对话里的视频链接 / 可播放标签
+  function renderVideosPanel() {
+    const wrap = document.createDocumentFragment();
+    const vids = [];
+    state.chats.forEach(c => c.messages.forEach(m => {
+      if (m.role !== 'assistant') return;
+      const re = /(https?:\/\/[^\s)]+\.(?:mp4|webm|mov|m3u8)(?:\?[^\s)]*)?)/gi;
+      let hit;
+      while ((hit = re.exec(m.content || ''))) vids.push({ url: hit[1], title: c.title });
+    }));
+    if (!vids.length) {
+      wrap.appendChild(panelEmpty(
+        '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>',
+        '还没有视频', '对话里出现的视频链接会列在这里。'));
+      return wrap;
+    }
+    vids.forEach(v => {
+      const card = el('div', 'panel-card');
+      const main = el('div', 'panel-card-main');
+      main.appendChild(el('div', 'panel-card-title', v.title || '视频'));
+      const sub = el('div', 'panel-card-sub', v.url);
+      sub.style.cssText = 'word-break:break-all';
+      main.appendChild(sub);
+      const actions = el('div', 'panel-card-actions');
+      const a = el('a', 'panel-btn primary', '打开');
+      a.href = v.url; a.target = '_blank'; a.rel = 'noopener';
+      actions.appendChild(a);
+      card.appendChild(main); card.appendChild(actions);
+      wrap.appendChild(card);
+    });
+    return wrap;
+  }
+
+  // 定时任务：本地保存的提醒清单（无后台推送，仅记录与到期提示）
+  const SCHED_KEY = 'geminiChat.scheduled';
+  function loadScheduled() {
+    try { return JSON.parse(localStorage.getItem(SCHED_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function saveScheduled(list) {
+    try { localStorage.setItem(SCHED_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+
+  function renderScheduledPanel() {
+    const wrap = document.createDocumentFragment();
+    const list = loadScheduled();
+
+    const addCard = el('div', 'panel-card');
+    const addMain = el('div', 'panel-card-main');
+    addMain.appendChild(el('div', 'panel-card-title', '添加提醒'));
+    const row = el('div');
+    row.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+    const txt = el('input');
+    txt.placeholder = '要提醒的内容，例如：晚上 8 点开会';
+    txt.style.cssText = 'flex:1;min-width:160px;border:1px solid var(--input-border);border-radius:12px;padding:8px 12px;font-family:inherit;font-size:13.5px;background:transparent;color:var(--text)';
+    const time = el('input');
+    time.type = 'datetime-local';
+    time.style.cssText = 'border:1px solid var(--input-border);border-radius:12px;padding:8px 10px;font-family:inherit;font-size:13px;background:transparent;color:var(--text)';
+    const btn = el('button', 'panel-btn primary', '添加');
+    btn.addEventListener('click', () => {
+      const v = txt.value.trim();
+      if (!v) { showToast('请填写提醒内容'); return; }
+      const arr = loadScheduled();
+      arr.push({ id: uid(), text: v, at: time.value || '', createdAt: Date.now() });
+      saveScheduled(arr);
+      openPanel('scheduled');
+    });
+    row.appendChild(txt); row.appendChild(time); row.appendChild(btn);
+    addMain.appendChild(row);
+    addCard.appendChild(addMain);
+    wrap.appendChild(addCard);
+
+    if (!list.length) {
+      wrap.appendChild(panelEmpty(
+        '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+        '暂无定时任务', '添加的提醒保存在本机，不会自动发送通知。'));
+      return wrap;
+    }
+
+    list.slice().reverse().forEach(item => {
+      const card = el('div', 'panel-card');
+      const main = el('div', 'panel-card-main');
+      main.appendChild(el('div', 'panel-card-title', item.text));
+      main.appendChild(el('div', 'panel-card-sub', item.at ? ('时间：' + item.at.replace('T', ' ')) : '无具体时间'));
+      const actions = el('div', 'panel-card-actions');
+      const del = el('button', 'panel-btn', '删除');
+      del.addEventListener('click', () => {
+        saveScheduled(loadScheduled().filter(x => x.id !== item.id));
+        openPanel('scheduled');
+      });
+      actions.appendChild(del);
+      card.appendChild(main); card.appendChild(actions);
+      wrap.appendChild(card);
+    });
+    return wrap;
+  }
+
+  // 个性化：真正生效的开关
+  function renderCustomizePanel() {
+    const wrap = document.createDocumentFragment();
+
+    const card = el('div', 'panel-card');
+    card.style.cssText = 'display:block';
+
+    // 主题
+    const themeRow = el('div', 'panel-row');
+    const tText = el('div', 'panel-row-text');
+    tText.appendChild(el('div', 'panel-row-title', '深色主题'));
+    tText.appendChild(el('div', 'panel-row-sub', '跟随 Google Gemini 深色配色'));
+    const tSwitch = el('button', 'panel-switch' + (currentTheme() === 'dark' ? ' on' : ''));
+    tSwitch.setAttribute('aria-label', '切换深色主题');
+    tSwitch.addEventListener('click', () => { toggleTheme(); openPanel('customize'); });
+    themeRow.appendChild(tText); themeRow.appendChild(tSwitch);
+    card.appendChild(themeRow);
+
+    // 字号
+    const fontRow = el('div', 'panel-row');
+    fontRow.style.flexWrap = 'wrap';
+    const fText = el('div', 'panel-row-text');
+    fText.appendChild(el('div', 'panel-row-title', '字号'));
+    fText.appendChild(el('div', 'panel-row-sub', '对话正文大小：' + prefs.fontSize + ' px'));
+    const chips = el('div', 'panel-chips');
+    [14, 15.5, 17, 19].forEach(size => {
+      const c = el('button', 'panel-chip' + (prefs.fontSize === size ? ' active' : ''), size + 'px');
+      c.addEventListener('click', () => { prefs.fontSize = size; savePrefs(); openPanel('customize'); });
+      chips.appendChild(c);
+    });
+    fontRow.appendChild(fText);
+    fontRow.appendChild(chips);
+    card.appendChild(fontRow);
+
+    // 回车发送
+    const sendRow = el('div', 'panel-row');
+    const sText = el('div', 'panel-row-text');
+    sText.appendChild(el('div', 'panel-row-title', '按 Enter 发送'));
+    sText.appendChild(el('div', 'panel-row-sub', '关闭后 Enter 换行，用按钮发送'));
+    const sSwitch = el('button', 'panel-switch' + (prefs.enterToSend ? ' on' : ''));
+    sSwitch.addEventListener('click', () => { prefs.enterToSend = !prefs.enterToSend; savePrefs(); openPanel('customize'); });
+    sendRow.appendChild(sText); sendRow.appendChild(sSwitch);
+    card.appendChild(sendRow);
+
+    // 欢迎页建议卡片
+    const sugRow = el('div', 'panel-row');
+    const gText = el('div', 'panel-row-text');
+    gText.appendChild(el('div', 'panel-row-title', '显示欢迎建议'));
+    gText.appendChild(el('div', 'panel-row-sub', '新对话时显示 4 张建议卡片'));
+    const gSwitch = el('button', 'panel-switch' + (prefs.showSuggestions ? ' on' : ''));
+    gSwitch.addEventListener('click', () => { prefs.showSuggestions = !prefs.showSuggestions; savePrefs(); openPanel('customize'); });
+    sugRow.appendChild(gText); sugRow.appendChild(gSwitch);
+    card.appendChild(sugRow);
+
+    wrap.appendChild(card);
+    wrap.appendChild(el('div', 'panel-note', '以上设置保存在本机，立即生效。'));
+    return wrap;
+  }
+
+  // 笔记本：本地保存
+  const NB_KEY = 'geminiChat.notebooks';
+  function loadNotebooks() {
+    try { return JSON.parse(localStorage.getItem(NB_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function saveNotebooks(list) {
+    try { localStorage.setItem(NB_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+
+  function renderNotebooksPanel() {
+    const wrap = document.createDocumentFragment();
+    const list = loadNotebooks();
+    if (!list.length) {
+      wrap.appendChild(panelEmpty(
+        '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4a2 2 0 0 1 2-2h13v18H6a2 2 0 0 0-2 2z"/><path d="M4 20V4"/></svg>',
+        '还没有笔记本', '点击左下「新建笔记本」创建。'));
+      return wrap;
+    }
+    list.forEach(nb => {
+      const card = el('div', 'panel-card');
+      const main = el('div', 'panel-card-main');
+      main.appendChild(el('div', 'panel-card-title', nb.name));
+      main.appendChild(el('div', 'panel-card-sub', timeAgo(nb.createdAt) + '创建' + (nb.notes ? ' · ' + nb.notes.slice(0, 40) : '')));
+      const actions = el('div', 'panel-card-actions');
+      const del = el('button', 'panel-btn', '删除');
+      del.addEventListener('click', () => {
+        saveNotebooks(loadNotebooks().filter(x => x.id !== nb.id));
+        openPanel('notebooks');
+      });
+      actions.appendChild(del);
+      card.appendChild(main); card.appendChild(actions);
+      wrap.appendChild(card);
+    });
+    return wrap;
+  }
+
+  function renderNewNotebookPanel() {
+    const wrap = document.createDocumentFragment();
+    const card = el('div', 'panel-card');
+    card.style.cssText = 'display:block';
+    card.appendChild(el('div', 'panel-card-title', '笔记本名称'));
+    const inp = el('input');
+    inp.placeholder = '例如：英语单词本';
+    inp.style.cssText = 'width:100%;margin-top:8px;border:1px solid var(--input-border);border-radius:12px;padding:10px 12px;font-family:inherit;font-size:14px;background:transparent;color:var(--text)';
+    card.appendChild(inp);
+    const btn = el('button', 'panel-btn primary', '创建');
+    btn.style.marginTop = '10px';
+    btn.addEventListener('click', () => {
+      const name = inp.value.trim();
+      if (!name) { showToast('请填写名称'); return; }
+      const arr = loadNotebooks();
+      arr.push({ id: uid(), name, createdAt: Date.now() });
+      saveNotebooks(arr);
+      showToast('已创建笔记本');
+      openPanel('notebooks');
+    });
+    card.appendChild(btn);
+    wrap.appendChild(card);
+    return wrap;
+  }
+
   // ---------- 输入框 ----------
   function autoResize() {
     els.input.style.height = 'auto';
@@ -648,6 +1084,7 @@
     });
     els.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        if (!prefs.enterToSend) return;
         e.preventDefault();
         const v = els.input.value.trim();
         if (v && !state.streaming) sendMessage(v);
@@ -679,13 +1116,18 @@
       });
     });
 
-    // 侧栏导航项：未实现的功能给出轻提示，不做假页面
+    // 侧栏导航项：打开真实功能页
     document.querySelectorAll('.nav-item').forEach(item => {
       item.addEventListener('click', () => {
-        const label = item.textContent.trim();
-        showToast(label + ' 功能尚未接入');
+        const key = item.dataset.nav;
+        if (key) openPanel(key);
+        else showToast(item.textContent.trim() + ' 功能尚未接入');
       });
     });
+
+    // 主题切换 + 面板返回
+    if (els.themeBtn) els.themeBtn.addEventListener('click', toggleTheme);
+    els.panelBackBtn.addEventListener('click', closePanel);
 
     // 收起侧栏（桌面）
     const collapseBtn = $('collapseBtn');
@@ -720,6 +1162,18 @@
   function init() {
     bind();
     updateConfigUI();
+
+    // 恢复主题
+    try {
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      applyTheme(savedTheme === 'dark' ? 'dark' : 'light', false);
+    } catch (e) { applyTheme('light', false); }
+
+    // 应用偏好
+    applyPrefs();
+    const cardsEl = document.querySelector('.prompt-cards');
+    if (cardsEl) cardsEl.classList.toggle('hidden', !prefs.showSuggestions);
+
     try {
       if (localStorage.getItem('geminiChat.sidebarCollapsed') === '1') {
         els.sidebar.classList.add('collapsed');
