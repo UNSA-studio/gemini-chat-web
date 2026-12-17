@@ -85,14 +85,19 @@
   }
 
   function normalizeUrl(u) {
-    u = (u || '').trim().replace(/\/+$/, '');
+    u = (u || '').trim();
     if (!u) return '';
+    // 拆出查询串/锚点，避免追加路径时破坏 ?key=… 之类的参数
+    let tail = '';
+    const cut = u.search(/[?#]/);
+    if (cut >= 0) { tail = u.slice(cut); u = u.slice(0, cut); }
+    u = u.replace(/\/+$/, '');
     // 若用户只给了 base（如 https://xxx.com/v1），自动补 chat/completions
     if (!/\/chat\/completions$/.test(u)) {
-      if (/\/chat\/?$/.test(u)) u = u.replace(/\/chat\/?$/, '');
+      if (/\/chat$/.test(u)) u = u.replace(/\/chat$/, '');
       u += '/chat/completions';
     }
-    return u;
+    return u + tail;
   }
 
   function currentChat() {
@@ -225,6 +230,7 @@
         body.innerHTML = '<span class="thinking-dots"><span></span><span></span><span></span></span>';
       } else {
         body.innerHTML = renderMarkdown(content);
+        postProcess(body);
       }
     }
     els.messages.appendChild(row);
@@ -290,13 +296,18 @@
       a.rel = 'noopener noreferrer';
     });
 
-    // KaTeX 公式（$$...$$ 与 $...$）
-    if (window.katex) {
+    // KaTeX 公式渲染（行内 $...$ 与块级 $$...$$，跳过代码块）
+    if (window.renderMathInElement && window.katex) {
       try {
-        el.querySelectorAll(':scope > p').forEach(p => {
-          p.innerHTML = p.innerHTML.replace(/\$\$([^$]+)\$\$/g, (_, tex) => {
-            return katex.renderToString(tex, { displayMode: true, throwOnError: false });
-          });
+        window.renderMathInElement(el, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '$', right: '$', display: false },
+            { left: '\\(', right: '\\)', display: false },
+            { left: '\\[', right: '\\]', display: true },
+          ],
+          ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
+          throwOnError: false,
         });
       } catch (e) {}
     }
@@ -381,6 +392,19 @@
       }
 
       // 流式读取
+      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+
+      // 服务端忽略 stream:true、直接返回整份 JSON 的情况
+      if (ctype.includes('application/json') && !ctype.includes('event-stream')) {
+        const j = await resp.json();
+        const msg = j.choices && j.choices[0] && (j.choices[0].message || j.choices[0].delta);
+        acc = (msg && msg.content) || '';
+        body.innerHTML = renderMarkdown(acc);
+        postProcess(body);
+        scrollBottom();
+        return;
+      }
+
       const reader = resp.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buf = '';
@@ -400,6 +424,23 @@
         }
       };
 
+      const consumeLine = (rawLine) => {
+        const line = rawLine.trim();
+        if (!line || line.startsWith(':')) return;
+        if (!line.startsWith('data:')) return;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') return;
+        try {
+          const j = JSON.parse(data);
+          const delta = j.choices && j.choices[0] && j.choices[0].delta;
+          const piece = (delta && (delta.content || delta.text)) || '';
+          if (piece) {
+            acc += piece;
+            scheduleRender();
+          }
+        } catch (e) { /* 忽略非 JSON 行 */ }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -408,22 +449,20 @@
         // 按行处理 SSE
         let idx;
         while ((idx = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, idx).trim();
+          consumeLine(buf.slice(0, idx));
           buf = buf.slice(idx + 1);
-          if (!line || line.startsWith(':')) continue;
-          if (line.startsWith('data:')) {
-            const data = line.slice(5).trim();
-            if (data === '[DONE]') continue;
-            try {
-              const j = JSON.parse(data);
-              const delta = j.choices && j.choices[0] && j.choices[0].delta;
-              const piece = (delta && (delta.content || delta.text)) || '';
-              if (piece) {
-                acc += piece;
-                scheduleRender();
-              }
-            } catch (e) { /* 忽略非 JSON 行 */ }
-          }
+        }
+      }
+      // 收尾：最后一行可能没有换行符；若整段只有一个 JSON 对象也在这里兜底
+      if (buf.trim()) {
+        if (buf.trim().startsWith('data:')) {
+          consumeLine(buf);
+        } else {
+          try {
+            const j = JSON.parse(buf);
+            const msg = j.choices && j.choices[0] && (j.choices[0].message || j.choices[0].delta);
+            if (msg && msg.content) acc += msg.content;
+          } catch (e) {}
         }
       }
     } catch (e) {
@@ -463,13 +502,9 @@
   }
 
   function stopStreaming() {
+    // 只负责中断请求；按钮/输入状态的恢复统一交给 sendMessage 的 finally，避免与下一次发送竞态
     if (state.abortCtrl) {
-      state.abortCtrl.abort();
-      state.abortCtrl = null;
-      state.streaming = false;
-      els.sendBtn.classList.remove('hidden');
-      els.stopBtn.classList.add('hidden');
-      els.input.disabled = false;
+      try { state.abortCtrl.abort(); } catch (e) {}
     }
   }
 
