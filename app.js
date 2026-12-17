@@ -41,6 +41,8 @@
     testBtn: $('testBtn'),
     saveSettingsBtn: $('saveSettingsBtn'),
     settingsStatus: $('settingsStatus'),
+    modelPillLabel: $('modelPillLabel'),
+    modelPill: $('modelPill'),
   };
 
   // ---------- 存储 ----------
@@ -205,7 +207,7 @@
   function botAvatar() {
     const d = document.createElement('div');
     d.className = 'avatar';
-    d.innerHTML = '<svg viewBox="0 0 32 32" width="20" height="20"><defs><linearGradient id="gAv" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e8fff"/><stop offset="50%" stop-color="#0a7afb"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="9" fill="url(#gAv)"/><path d="M16 7c1.2 3.6 3.4 5.8 7 7-3.6 1.2-5.8 3.4-7 7-1.2-3.6-3.4-5.8-7-7 3.6-1.2 5.8-3.4 7-7z" fill="#fff"/></svg>';
+    d.innerHTML = '<svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="gAv" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4285F4"/><stop offset="45%" stop-color="#9B72CB"/><stop offset="100%" stop-color="#D96570"/></linearGradient></defs><path d="M16 3c1.5 5.2 4.8 8.5 10 10-5.2 1.5-8.5 4.8-10 10-1.5-5.2-4.8-8.5-10-10 5.2-1.5 8.5-4.8 10-10z" fill="url(#gAv)"/></svg>';
     return d;
   }
 
@@ -555,6 +557,8 @@
   function updateConfigUI() {
     const ok = isConfigured();
     els.configHintBtn.classList.toggle('hidden', ok);
+    const m = (state.settings.model || '').trim();
+    els.modelPillLabel.textContent = m || 'Gemini Auto';
   }
 
   // 测试连接
@@ -660,7 +664,7 @@
     });
 
     // 建议卡片
-    document.querySelectorAll('.hint-card').forEach(card => {
+    document.querySelectorAll('.prompt-card').forEach(card => {
       card.addEventListener('click', () => {
         const hint = card.dataset.hint;
         if (!hint) return;
@@ -674,12 +678,53 @@
         sendMessage(hint);
       });
     });
+
+    // 侧栏导航项：未实现的功能给出轻提示，不做假页面
+    document.querySelectorAll('.nav-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const label = item.textContent.trim();
+        showToast(label + ' 功能尚未接入');
+      });
+    });
+
+    // 收起侧栏（桌面）
+    const collapseBtn = $('collapseBtn');
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', () => {
+        const collapsed = els.sidebar.classList.toggle('collapsed');
+        try { localStorage.setItem('geminiChat.sidebarCollapsed', collapsed ? '1' : '0'); } catch (e) {}
+      });
+    }
+
+    // 模型 pill：打开设置
+    els.modelPill.addEventListener('click', openSettings);
+  }
+
+  // ---------- 轻提示 ----------
+  let toastTimer = null;
+  function showToast(msg) {
+    let t = document.getElementById('toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'toast';
+      t.className = 'toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
   }
 
   // ---------- 初始化 ----------
   function init() {
     bind();
     updateConfigUI();
+    try {
+      if (localStorage.getItem('geminiChat.sidebarCollapsed') === '1') {
+        els.sidebar.classList.add('collapsed');
+      }
+    } catch (e) {}
     if (state.chats.length) {
       state.currentId = state.chats[state.chats.length - 1].id;
       switchChat(state.currentId);
