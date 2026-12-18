@@ -2,6 +2,22 @@
 (function () {
   'use strict';
 
+  // ---------- 默认配置（须在 state 之前定义，避免 TDZ 崩溃） ----------
+  // 默认走服务端代理（/api/chat），密钥由 Cloudflare 环境变量提供；
+  // 只有用户主动填写 apiUrl+apiKey 时才切换为浏览器直连。
+  const DEFAULT_SETTINGS = {
+    apiUrl: '',
+    apiKey: '',
+    model: 'gemini-3.5-flash-lite',
+    systemPrompt: '',
+  };
+
+  // 对旧版 localStorage 做迁移：已下线的模型自动换成新默认
+  const RETIRED_MODELS = [
+    'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.0-pro',
+    'gemini-1.5-flash', 'gemini-1.5-pro',
+  ];
+
   // ---------- 状态 ----------
   const STORAGE_KEY = 'geminiChat.chats';
   const state = {
@@ -52,11 +68,34 @@
 
   // ---------- 存储 ----------
   function loadSettings() {
+    let merged = Object.assign({}, DEFAULT_SETTINGS);
     try {
       const raw = localStorage.getItem('geminiChat.settings');
-      if (raw) return Object.assign({ apiUrl: '', apiKey: '', model: '', systemPrompt: '' }, JSON.parse(raw));
+      if (raw) merged = Object.assign(merged, JSON.parse(raw));
     } catch (e) {}
-    return { apiUrl: '', apiKey: '', model: '', systemPrompt: '' };
+    // 迁移旧模型：新 key 上 gemini-2.x 已下线，使用官方推荐模型
+    const m = (merged.model || '').trim();
+    if (!m || RETIRED_MODELS.includes(m)) merged.model = DEFAULT_SETTINGS.model;
+    return merged;
+  }
+
+  // 服务端代理是否已配置（init 时探测 /api/config；直连模式不受此限制）
+  let proxyConfigured = null; // null=未知, true=已配置, false=未配置
+
+  async function probeProxy() {
+    try {
+      const resp = await fetch('/api/config', { method: 'GET' });
+      const data = await resp.json().catch(() => ({}));
+      proxyConfigured = !!data.configured;
+      if (typeof data.model === 'string' && data.model) {
+        // 服务端默认模型仅在用户未设置时作为回退
+        state.serverModel = data.model;
+      }
+    } catch (e) {
+      // 探测失败（例如通过 file:// 打开或纯静态托管），不阻塞，视为不带代理
+      proxyConfigured = false;
+    }
+    updateConfigUI();
   }
 
   function saveSettings() {
@@ -88,6 +127,13 @@
   }
 
   function isConfigured() {
+    // 直连模式需要 apiUrl + apiKey；代理模式只要有 /api/chat 可用即可
+    if (state.settings.apiUrl && state.settings.apiKey) return true;
+    return !!proxyConfigured;
+  }
+
+  // 是否走浏览器直连（用户主动填了 URL + Key）
+  function isDirectMode() {
     return !!(state.settings.apiUrl && state.settings.apiKey);
   }
 
@@ -342,6 +388,7 @@
       messages: messages.map(m => ({ role: m.role, content: m.content })),
       stream: true,
     };
+    // 直连模式：只在前端填了模型时带上，否则让服务端代理补默认模型
     if (state.settings.model) payload.model = state.settings.model;
     if (state.settings.systemPrompt) {
       payload.messages.unshift({ role: 'system', content: state.settings.systemPrompt });
@@ -377,7 +424,9 @@
     saveChats();
 
     const payload = buildPayload(chat.messages);
-    const url = normalizeUrl(state.settings.apiUrl);
+    // 直连模式：直接请求用户填的 URL；否则走服务端代理 /api/chat（密钥在服务端环境变量）
+    const url = isDirectMode() ? normalizeUrl(state.settings.apiUrl) : '/api/chat';
+    const isProxy = !isDirectMode();
     const ctrl = new AbortController();
     state.abortCtrl = ctrl;
 
@@ -385,12 +434,13 @@
     let errMsg = '';
 
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (!isProxy) {
+        headers['Authorization'] = 'Bearer ' + state.settings.apiKey.trim();
+      }
       const resp = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + state.settings.apiKey.trim(),
-        },
+        headers,
         body: JSON.stringify(payload),
         signal: ctrl.signal,
       });
@@ -997,12 +1047,19 @@
     els.modelPillLabel.textContent = m || 'Gemini Auto';
   }
 
-  // 测试连接
+  // 测试连接：代理模式下测 /api/chat（不接触密钥）；直连模式测用户填的 URL+Key
   async function testConnection() {
-    const url = normalizeUrl(els.apiUrl.value);
-    const key = els.apiKey.value.trim();
-    if (!url || !key) {
-      setStatus('请先填写 API URL 和 API 密钥。', 'err');
+    const direct = !!(els.apiUrl.value.trim() && els.apiKey.value.trim());
+    let url, key;
+    if (direct) {
+      url = normalizeUrl(els.apiUrl.value);
+      key = els.apiKey.value.trim();
+    } else {
+      url = '/api/chat';
+      key = '';
+    }
+    if (!direct && !proxyConfigured) {
+      setStatus('当前为代理模式：请先在服务端（Cloudflare 环境变量）配置 GEMINI_API_KEY。', 'err');
       return;
     }
     setStatus('正在测试…');
@@ -1011,13 +1068,13 @@
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 20000);
+      const headers = { 'Content-Type': 'application/json' };
+      if (direct) headers['Authorization'] = 'Bearer ' + key;
       const resp = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + key,
-        },
+        headers,
         body: JSON.stringify({
+          model: els.model.value.trim() || 'gemini-3.5-flash-lite',
           messages: [{ role: 'user', content: 'ping' }],
           max_tokens: 5,
           stream: false,
@@ -1028,7 +1085,8 @@
       if (resp.ok) {
         const data = await resp.json().catch(() => ({}));
         const model = data.model || '（未返回）';
-        setStatus('✓ 连接成功，模型：' + model, 'ok');
+        setStatus('✓ ' + (direct ? '直连' : '代理') + '连接成功，模型：' + model, 'ok');
+        if (!direct) proxyConfigured = true;
       } else {
         let detail = '';
         try {
@@ -1162,6 +1220,9 @@
   function init() {
     bind();
     updateConfigUI();
+
+    // 探测服务端代理是否已配置（决定能否直接发消息）
+    probeProxy();
 
     // 恢复主题
     try {

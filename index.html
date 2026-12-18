@@ -189,23 +189,24 @@
     </div>
     <div class="modal-body">
       <div class="field">
-        <label for="apiUrl">API URL</label>
-        <input type="text" id="apiUrl" placeholder="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" autocomplete="off" spellcheck="false">
-        <p class="field-hint">OpenAI 兼容的 /chat/completions 接口地址，支持 Gemini 官方与各类中转。</p>
+        <label for="apiUrl">API URL（可选）</label>
+        <input type="text" id="apiUrl" placeholder="留空默认走服务端代理 /api/chat" autocomplete="off" spellcheck="false">
+        <p class="field-hint">默认走服务端代理（Cloudflare 环境变量 GEMINI_API_KEY），无需在此填 URL 与密钥。<br>仅当你要让浏览器直接连第三方端点时，才同时填写 URL 和密钥。</p>
       </div>
       <div class="field">
-        <label for="apiKey">API 密钥</label>
+        <label for="apiKey">API 密钥（可选）</label>
         <div class="key-row">
-          <input type="password" id="apiKey" placeholder="输入你的 API Key" autocomplete="off" spellcheck="false">
+          <input type="password" id="apiKey" placeholder="代理模式下无需填写" autocomplete="off" spellcheck="false">
           <button id="toggleKey" class="icon-btn key-eye" title="显示/隐藏">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
+        <p class="field-hint">生产环境密钥放在 Cloudflare 环境变量里，前端不会接触。</p>
       </div>
       <div class="field">
         <label for="model">模型名称</label>
-        <input type="text" id="model" placeholder="gemini-2.5-pro / gemini-2.5-flash" autocomplete="off" spellcheck="false">
-        <p class="field-hint">留空则使用服务端默认模型；列表中的模型名也会用在这里显示。</p>
+        <input type="text" id="model" placeholder="gemini-3.5-flash-lite" autocomplete="off" spellcheck="false">
+        <p class="field-hint">默认 gemini-3.5-flash-lite；旧版 gemini-2.5-flash 已对新 key 下线。</p>
       </div>
       <div class="field">
         <label for="systemPrompt">系统提示词（可选）</label>

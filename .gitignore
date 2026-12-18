@@ -44,3 +44,11 @@ logs/
 
 # Operit platform backup objects
 .backup/
+
+# Cloudflare / local secrets
+.dev.vars
+.wrangler/
+node_modules/
+
+# build output
+public/

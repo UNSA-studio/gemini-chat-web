@@ -1,0 +1,19 @@
+{
+  "name": "gemini-chat-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gemini-style chat web app deployable to Cloudflare Pages, API key kept in server-side environment variables.",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "build": "node build.mjs",
+    "preview": "npm run build && npx wrangler pages dev public",
+    "deploy": "npm run build && npx wrangler pages deploy public --project-name gemini-chat-web"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
