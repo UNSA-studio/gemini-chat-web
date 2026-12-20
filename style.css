@@ -1036,6 +1036,31 @@ html[data-theme="light"] .panel-chip.active { background: rgba(11, 87, 208, .08)
 @keyframes fadeIn { from { opacity: 0; } }
 @keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 
+/* MD3 退出动画：卡片缩回 + 下移淡出，遮罩淡出 */
+.modal.closing .modal-card {
+  animation: popOut .17s var(--md-ease) forwards;
+}
+.modal.closing .modal-backdrop {
+  animation: fadeOut .17s var(--md-ease) forwards;
+}
+@keyframes popOut {
+  to { opacity: 0; transform: translateY(8px) scale(.97); }
+}
+@keyframes fadeOut { to { opacity: 0; } }
+
+/* 问候语打字机光标（闪烁竖线） */
+.welcome-title.typing::after {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: .9em;
+  margin-left: 4px;
+  background: var(--md-primary);
+  vertical-align: baseline;
+  border-radius: 2px;
+  animation: blink 1s steps(2, start) infinite;
+}
+
 .modal-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 18px 16px 8px 24px;

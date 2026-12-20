@@ -90,17 +90,20 @@
   <!-- 欢迎页 -->
   <section id="welcomeView" class="welcome-view">
     <div class="welcome-inner">
-      <!-- Gemini 经典四色星（旋转 + 呼吸，官方视觉焦点） -->
+      <!-- Gemini 官方 Spark（多彩渐变四尖星，旋转 + 呼吸） -->
       <div class="welcome-spark" aria-hidden="true">
-        <svg viewBox="0 0 48 48" width="64" height="64">
+        <svg viewBox="0 0 48 48" width="72" height="72">
           <defs>
-            <linearGradient id="sparkGradA" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#4285F4"/>
-              <stop offset="45%" stop-color="#9B72CB"/>
-              <stop offset="100%" stop-color="#D96570"/>
+            <linearGradient id="sparkGradA" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="28%" stop-color="#5B72EE"/>
+              <stop offset="55%" stop-color="#9B72CB"/>
+              <stop offset="80%" stop-color="#D96570"/>
+              <stop offset="100%" stop-color="#F0A26B"/>
             </linearGradient>
           </defs>
-          <path d="M24 4c2.3 7.8 7.2 12.7 15 15-7.8 2.3-12.7 7.2-15 15-2.3-7.8-7.2-12.7-15-15 7.8-2.3 12.7-7.2 15-15z" fill="url(#sparkGradA)"/>
+          <!-- 官方四尖星形（内凹曲线，中心细、四角饱满） -->
+          <path d="M24 3.6 C25.4 12.2 28.2 16.6 32.4 19.4 C35.6 21.5 39.6 22.8 44.4 24 C39.6 25.2 35.6 26.5 32.4 28.6 C28.2 31.4 25.4 35.8 24 44.4 C22.6 35.8 19.8 31.4 15.6 28.6 C12.4 26.5 8.4 25.2 3.6 24 C8.4 22.8 12.4 21.5 15.6 19.4 C19.8 16.6 22.6 12.2 24 3.6 Z" fill="url(#sparkGradA)"/>
         </svg>
       </div>
       <h1 class="welcome-title">我们重点关注什么？</h1>

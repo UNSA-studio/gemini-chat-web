@@ -18,6 +18,88 @@
     'gemini-1.5-flash', 'gemini-1.5-pro',
   ];
 
+  // ==========================================================================
+  // 问候语库（欢迎页大字）——种子为官方 App 实测句子，其余按官方语气扩充。
+  // 每次回到欢迎页（页面加载 / 关闭对话）随机抽一条；新开对话不影响当前已抽内容。
+  // ==========================================================================
+  const GREETINGS = [
+    // 官方种子（手机 App 实测）
+    '我们重点关注什么？',
+    '让我们清掉一个待办事项吧',
+    // 通用问候
+    '你好，今天想做点什么？',
+    '今天有什么可以帮到你？',
+    '有什么我可以帮忙的吗？',
+    '嗨，我们今天做点什么？',
+    '很高兴见到你，想聊点什么？',
+    // 效率 / 工作
+    '这个下午，我们从哪件事开始？',
+    '今天要推进哪件事？',
+    '有什么想法需要整理吗？',
+    '要一起理理思路吗？',
+    '把难题交给我吧',
+    '有什么计划要安排吗？',
+    '需要我帮你起草点什么？',
+    '要不要列个清单？',
+    // 创意 / 写作
+    '想写点什么吗？',
+    '需要一点灵感吗？',
+    '有什么故事想讲？',
+    '要不要一起头脑风暴？',
+    '今天创作点什么？',
+    '帮我起个标题怎么样？',
+    // 学习 / 解释
+    '想弄懂点什么？',
+    '今天学点什么新东西？',
+    '有什么概念想搞明白？',
+    '要我解释点什么吗？',
+    // 生活 / 日常
+    '晚饭想吃点什么？',
+    '今天天气怎么样，要去哪？',
+    '周末有什么打算？',
+    '需要放松一下吗？',
+    '今天过得怎么样？',
+    // 代码 / 技术
+    '要写点代码吗？',
+    '有什么 bug 要一起看看？',
+    '这个功能怎么实现，聊聊？',
+    // 开放式 / 情景
+    '从一个小问题开始吧',
+    '说点什么吧，我都在',
+    '无论大事小事，都可以问我',
+    '随时开聊，想到什么说什么',
+    '一个提示、一个问题，或者只是打个招呼',
+    '我们从哪里开始？',
+    '新的想法，从这一刻开始',
+  ];
+
+  // 任务模式的问候语库
+  const TASK_GREETINGS = [
+    '让我们清掉一个待办事项吧',
+    '今天要完成什么任务？',
+    '有什么事情要交给时间？',
+    '把这件事安排上吧',
+    '需要我帮你盯着什么？',
+    '哪个目标今天推进？',
+    '有什么计划要落地？',
+    '交给我，你只管等结果',
+    '今天的小目标是什么？',
+    '有什么长期任务要开始吗？',
+    '需要提醒你做什么吗？',
+    '把复杂的事拆成简单的步骤',
+  ];
+
+  function pickGreeting(mode) {
+    const pool = (mode === 'task' ? TASK_GREETINGS : GREETINGS);
+    // 避免连续抽到同一条（与上次不同）
+    let text = '';
+    do {
+      text = pool[Math.floor(Math.random() * pool.length)];
+    } while (pool.length > 1 && text === pickGreeting.last);
+    pickGreeting.last = text;
+    return text;
+  }
+
   // ---------- 状态 ----------
   const STORAGE_KEY = 'geminiChat.chats';
   const state = {
@@ -181,13 +263,31 @@
   }
 
   // ---------- 视图切换 ----------
-  function showWelcome() {
+  // 欢迎页问候语：进入欢迎页时随机抽取（重载页面也重抽）；
+  // 「新对话」按钮在欢迎页上不重抽（保持当前文字），从聊天返回欢迎页则重抽
+  let welcomeShown = false; // 当前这条问候是否已在屏上
+
+  function showWelcome(reshuffle = true) {
     els.welcomeView.classList.remove('hidden');
     els.chatView.classList.add('hidden');
     els.panelView.classList.add('hidden');
     document.body.classList.remove('panel-open');
     activateNav(null);
     els.topbarTitle.textContent = '新对话';
+
+    const titleEl = document.querySelector('.welcome-title');
+    if (!titleEl) return;
+
+    if (reshuffle || !welcomeShown) {
+      const mode = state.greetMode || 'chat';
+      const text = pickGreeting(mode);
+      welcomeShown = true;
+      if (reshuffle) {
+        typeGreeting(text);
+      } else {
+        titleEl.textContent = text;
+      }
+    }
   }
 
   function showChat() {
@@ -217,7 +317,8 @@
     if (state.streaming) return;
     state.currentId = null;
     els.input.value = '';
-    showWelcome();
+    // 「新对话」不影响当前问候语：welcomeShown=true 表示屏上文字保留，不重抽
+    showWelcome(false);
     renderChatList();
     closeSidebar();
     els.input.focus();
@@ -287,7 +388,7 @@
   function botAvatar() {
     const d = document.createElement('div');
     d.className = 'avatar';
-    d.innerHTML = '<svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="gAv" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4285F4"/><stop offset="45%" stop-color="#9B72CB"/><stop offset="100%" stop-color="#D96570"/></linearGradient></defs><path d="M16 3c1.5 5.2 4.8 8.5 10 10-5.2 1.5-8.5 4.8-10 10-1.5-5.2-4.8-8.5-10-10 5.2-1.5 8.5-4.8 10-10z" fill="url(#gAv)"/></svg>';
+    d.innerHTML = '<svg viewBox="0 0 48 48" width="28" height="28"><defs><linearGradient id="gAv" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#3B82F6"/><stop offset="28%" stop-color="#5B72EE"/><stop offset="55%" stop-color="#9B72CB"/><stop offset="80%" stop-color="#D96570"/><stop offset="100%" stop-color="#F0A26B"/></linearGradient></defs><path d="M24 3.6 C25.4 12.2 28.2 16.6 32.4 19.4 C35.6 21.5 39.6 22.8 44.4 24 C39.6 25.2 35.6 26.5 32.4 28.6 C28.2 31.4 25.4 35.8 24 44.4 C22.6 35.8 19.8 31.4 15.6 28.6 C12.4 26.5 8.4 25.2 3.6 24 C8.4 22.8 12.4 21.5 15.6 19.4 C19.8 16.6 22.6 12.2 24 3.6 Z" fill="url(#gAv)"/></svg>';
     return d;
   }
 
@@ -1048,7 +1149,14 @@
   }
 
   function closeSettings() {
-    els.settingsModal.classList.add('hidden');
+    // MD3 退出动画：先播收起动画，结束后再隐藏
+    const modal = els.settingsModal;
+    if (modal.classList.contains('hidden') || modal.classList.contains('closing')) return;
+    modal.classList.add('closing');
+    setTimeout(() => {
+      modal.classList.add('hidden');
+      modal.classList.remove('closing');
+    }, 170);
   }
 
   function readSettingsForm() {
@@ -1184,7 +1292,56 @@
       els.topbar.classList.toggle('scrolled', els.chatView.scrollTop > 4);
     });
 
-    // 分段按钮（聊天 / 任务）：官方 MD3 segmented button
+    // ---------- 问候语打字机 ----------
+  let typeTimer = null;
+
+  // 打字机：先逐字退格删掉旧字，再逐字打出新字
+  function typeGreeting(text) {
+    const title = document.querySelector('.welcome-title');
+    if (!title) return;
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+
+    const old = title.textContent || '';
+    let i = old.length;   // 从末尾开始删
+    let out = text;
+    let j = 0;
+
+    // 光标元素
+    title.classList.add('typing');
+
+    if (old.length === 0) {
+      // 无旧内容：直接打出
+      typeTimer = setInterval(() => {
+        j++;
+        title.textContent = out.slice(0, j);
+        if (j >= out.length) {
+          clearInterval(typeTimer); typeTimer = null;
+          title.classList.remove('typing');
+        }
+      }, 55);
+      return;
+    }
+
+    // 先退格
+    typeTimer = setInterval(() => {
+      i--;
+      title.textContent = old.slice(0, Math.max(0, i));
+      if (i <= 0) {
+        clearInterval(typeTimer); typeTimer = null;
+        // 再打出
+        typeTimer = setInterval(() => {
+          j++;
+          title.textContent = out.slice(0, j);
+          if (j >= out.length) {
+            clearInterval(typeTimer); typeTimer = null;
+            title.classList.remove('typing');
+          }
+        }, 55);
+      }
+    }, 28);
+  }
+
+  // 分段按钮（聊天 / 任务）：切换时重抽问候语并打字机呈现
     document.querySelectorAll('.seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.seg-btn').forEach(b => {
@@ -1192,8 +1349,9 @@
           b.classList.toggle('active', on);
           b.setAttribute('aria-selected', on ? 'true' : 'false');
         });
-        const title = document.querySelector('.welcome-title');
-        if (title) title.textContent = btn.textContent.trim() === '任务' ? '今天想让我帮你做点什么？' : '我们重点关注什么？';
+        const mode = btn.textContent.trim() === '任务' ? 'task' : 'chat';
+        state.greetMode = mode;
+        typeGreeting(pickGreeting(mode));
       });
     });
 
