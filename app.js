@@ -79,21 +79,33 @@
     return merged;
   }
 
-  // 服务端代理是否已配置（init 时探测 /api/config；直连模式不受此限制）
-  let proxyConfigured = null; // null=未知, true=已配置, false=未配置
+  // 服务端代理状态：null=探测中/未知, true=已配置, 'nofn'=纯静态托管(无 /api), 'nokey'=有 Functions 但缺环境变量, false=其他
+  let proxyState = null;
 
   async function probeProxy() {
     try {
       const resp = await fetch('/api/config', { method: 'GET' });
+      if (!resp.ok) {
+        // 纯静态服务器（如本地预览端口）：/api/config 返回 404 text/plain → 没有 Functions
+        let body = '';
+        try { body = await resp.text(); } catch (e) {}
+        if (/API endpoint not found/i.test(body) || resp.headers.get('content-type')?.includes('text/plain')) {
+          proxyState = 'nofn';
+        } else {
+          proxyState = 'nokey';
+        }
+        updateConfigUI();
+        return;
+      }
       const data = await resp.json().catch(() => ({}));
-      proxyConfigured = !!data.configured;
-      if (typeof data.model === 'string' && data.model) {
-        // 服务端默认模型仅在用户未设置时作为回退
-        state.serverModel = data.model;
+      if (data.configured) {
+        proxyState = true;
+        if (typeof data.model === 'string' && data.model) state.serverModel = data.model;
+      } else {
+        proxyState = 'nokey';
       }
     } catch (e) {
-      // 探测失败（例如通过 file:// 打开或纯静态托管），不阻塞，视为不带代理
-      proxyConfigured = false;
+      proxyState = 'nofn';
     }
     updateConfigUI();
   }
@@ -127,9 +139,20 @@
   }
 
   function isConfigured() {
-    // 直连模式需要 apiUrl + apiKey；代理模式只要有 /api/chat 可用即可
+    // 直连模式需要 apiUrl + apiKey；代理模式要求 /api/config 显示已配置
     if (state.settings.apiUrl && state.settings.apiKey) return true;
-    return !!proxyConfigured;
+    return proxyState === true;
+  }
+
+  // 代理不可用时的准确提示
+  function proxyBlockReason() {
+    if (proxyState === 'nofn') {
+      return '当前页面是静态托管，没有 /api 代理。请用部署在 Cloudflare Pages 的地址（带 Functions），或本地运行 `node dev-server.mjs`。';
+    }
+    if (proxyState === 'nokey') {
+      return '服务端代理缺少密钥：请在 Cloudflare 环境变量添加 GEMINI_API_KEY 后重新部署。';
+    }
+    return '尚未探测到可用的代理，请稍后再试。';
   }
 
   // 是否走浏览器直连（用户主动填了 URL + Key）
@@ -398,8 +421,8 @@
 
   async function sendMessage(text) {
     if (!isConfigured()) {
+      setStatus(proxyBlockReason(), 'err');
       openSettings();
-      setStatus('请先在「设置」中填写 API URL 和 API 密钥。', 'err');
       return;
     }
     if (state.streaming) return;
@@ -575,9 +598,10 @@
   const THEME_KEY = 'geminiChat.theme';
 
   function applyTheme(theme, persist) {
-    if (theme !== 'dark' && theme !== 'light') theme = 'light';
-    if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-    else document.documentElement.removeAttribute('data-theme');
+    // 默认（无 data-theme 属性）= 深色，贴合官方 Android App 默认深色
+    if (theme !== 'dark' && theme !== 'light') theme = 'dark';
+    if (theme === 'dark') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', 'light');
     if (persist !== false) {
       try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
     }
@@ -585,7 +609,7 @@
   }
 
   function currentTheme() {
-    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
   }
 
   function renderThemeBtn() {
@@ -627,10 +651,10 @@
   let activePanel = null;
 
   const PANEL_META = {
-    library: { title: '资料库', render: renderLibraryPanel },
+    library: { title: '内容库', render: renderLibraryPanel },
     images: { title: '图片', render: renderImagesPanel },
-    scheduled: { title: '定时任务', render: renderScheduledPanel },
-    customize: { title: '个性化', render: renderCustomizePanel },
+    scheduled: { title: '已排定', render: renderScheduledPanel },
+    customize: { title: '自定义', render: renderCustomizePanel },
     videos: { title: '视频', render: renderVideosPanel },
     notebooks: { title: '笔记本', render: renderNotebooksPanel },
     'new-notebook': { title: '新建笔记本', render: renderNewNotebookPanel },
@@ -1042,7 +1066,9 @@
 
   function updateConfigUI() {
     const ok = isConfigured();
-    els.configHintBtn.classList.toggle('hidden', ok);
+    // 「+」按钮常驻（官方样式）；未配置时加高亮状态提示用户点
+    els.configHintBtn.classList.toggle('warn', !ok);
+    els.configHintBtn.title = ok ? '设置' : proxyBlockReason();
     const m = (state.settings.model || '').trim();
     els.modelPillLabel.textContent = m || 'Gemini Auto';
   }
@@ -1058,8 +1084,8 @@
       url = '/api/chat';
       key = '';
     }
-    if (!direct && !proxyConfigured) {
-      setStatus('当前为代理模式：请先在服务端（Cloudflare 环境变量）配置 GEMINI_API_KEY。', 'err');
+    if (!direct && proxyState !== true) {
+      setStatus(proxyBlockReason(), 'err');
       return;
     }
     setStatus('正在测试…');
@@ -1086,7 +1112,7 @@
         const data = await resp.json().catch(() => ({}));
         const model = data.model || '（未返回）';
         setStatus('✓ ' + (direct ? '直连' : '代理') + '连接成功，模型：' + model, 'ok');
-        if (!direct) proxyConfigured = true;
+        if (!direct) proxyState = true;
       } else {
         let detail = '';
         try {
@@ -1158,19 +1184,16 @@
       els.topbar.classList.toggle('scrolled', els.chatView.scrollTop > 4);
     });
 
-    // 建议卡片
-    document.querySelectorAll('.prompt-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const hint = card.dataset.hint;
-        if (!hint) return;
-        if (!isConfigured()) {
-          openSettings();
-          setStatus('先在设置中填写 API URL 和 API 密钥，就能开始聊天。', 'err');
-          return;
-        }
-        els.input.value = hint;
-        autoResize();
-        sendMessage(hint);
+    // 分段按钮（聊天 / 任务）：官方 MD3 segmented button
+    document.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.seg-btn').forEach(b => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        const title = document.querySelector('.welcome-title');
+        if (title) title.textContent = btn.textContent.trim() === '任务' ? '今天想让我帮你做点什么？' : '我们重点关注什么？';
       });
     });
 
@@ -1179,7 +1202,6 @@
       item.addEventListener('click', () => {
         const key = item.dataset.nav;
         if (key) openPanel(key);
-        else showToast(item.textContent.trim() + ' 功能尚未接入');
       });
     });
 
@@ -1227,8 +1249,8 @@
     // 恢复主题
     try {
       const savedTheme = localStorage.getItem(THEME_KEY);
-      applyTheme(savedTheme === 'dark' ? 'dark' : 'light', false);
-    } catch (e) { applyTheme('light', false); }
+      applyTheme(savedTheme === 'light' ? 'light' : 'dark', false);
+    } catch (e) { applyTheme('dark', false); }
 
     // 应用偏好
     applyPrefs();
