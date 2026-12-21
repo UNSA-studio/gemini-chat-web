@@ -454,38 +454,44 @@ html[data-theme="light"] .main-glow {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* MD3 Segmented Button（聊天 / 任务）— 置于输入条上方，居中 */
+/* 模式切换（聊天 / 任务）— 官方样式：无外框，一个词一个独立 pill，
+   选中的有 #1C1C1C 表面填充，未选中的透明背景只有文字；切换平滑过渡 */
 .segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--md-shape-full);
-  background: var(--md-surface);
-  border: 1px solid var(--md-outline-variant);
-  margin: 0 auto 10px;
-  box-shadow: none;
-}
-.composer-inner > .segmented {
   display: flex;
+  align-items: center;
+  gap: 8px;
   width: fit-content;
-  margin-left: auto;
-  margin-right: auto;
+  margin: 0 auto 10px;
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 .seg-btn {
-  min-width: 88px;
+  min-width: 72px;
   min-height: 40px;
-  padding: 0 22px;
+  padding: 0 20px;
   border-radius: var(--md-shape-full);
+  border: none;
+  background: transparent;
   font-size: 14px;
   font-weight: 500;
+  letter-spacing: .2px;
   color: var(--md-on-surface-var);
-  transition: background var(--md-dur-short) var(--md-ease), color var(--md-dur-short) var(--md-ease);
+  transition:
+    background var(--md-dur-medium) var(--md-ease-emph),
+    color var(--md-dur-medium) var(--md-ease-emph),
+    transform var(--md-dur-short) var(--md-ease);
+  will-change: background, color;
 }
-.seg-btn:hover { background: var(--md-surface-2); }
+.seg-btn:hover { background: rgba(255, 255, 255, .06); }
+html[data-theme="light"] .seg-btn:hover { background: rgba(0, 0, 0, .05); }
+.seg-btn:active { transform: scale(.96); }
 .seg-btn.active {
-  background: var(--md-surface-3);
+  background: var(--md-surface);
   color: var(--md-on-surface);
+}
+html[data-theme="light"] .seg-btn.active {
+  background: var(--md-surface);
 }
 
 /* 提示卡片（保留旧类名，MD3 Filled Card 风格） */
