@@ -97,40 +97,58 @@
     '今天把复杂的事情简化处理吧！',
   ];
 
-  // 时段 → 高权重关键词（模仿官方 "Greeting message with current hour" 机制）
-  // 命中关键词的句子抽中概率 ×4；未命中也可被抽到（官方时段问候也是轮换池）
-  function greetingWeight(text) {
-    const h = new Date().getHours();
-    let kw = [];
-    if (h >= 5 && h < 11) kw = ['早安', '早起', '新的一天', '元气满满'];       // 早晨
-    else if (h >= 11 && h < 14) kw = ['中午好', '午饭', '下午好'];             // 午间
-    else if (h >= 14 && h < 18) kw = ['下午好', '午后', '咖啡'];               // 下午
-    else if (h >= 18 && h < 23) kw = ['晚上好', '晚饭'];                       // 晚间
-    else kw = ['夜深', '深夜', '辛苦'];                                        // 深夜
-    return kw.some(k => text.includes(k)) ? 4 : 1;
+  // —— 按时段分池（Gemini 生成，6 时段 × chat/task）——
+  const GREETING_POOLS = {
+    清晨: {
+      chat: ["伴着晨光，今天想聊点什么新鲜事？", "早安！今天的第一杯咖啡喝了吗？", "清晨空气真好，来听首适合早晨的歌吧！", "新的一天，要不要试着写首晨间小诗？", "早起真棒！来复盘一下昨晚做了什么美梦？", "晨光正好，今天给自己定个有趣的小目标吧！", "早安！今天想了解哪个领域的冷知识？", "清晨脑洞大开，来构思一个科幻故事吧！", "早安！今天的心情是什么颜色的？", "新的一天开始了，有什么想和我说说吗？"],
+      task: ["清晨第一步，把今天的日程安排好吧！", "早安！今天有哪些重要的待办事项？", "新的一天，先来勾掉第一个早晨计划吧！", "早起神清气爽，快把今天的任务列出来！", "晨光正好，让我们开始规划今天的高效时间！"],
+    },
+    上午: {
+      chat: ["上午状态正佳，来探讨一下手头的工作灵感？", "工作间隙，来聊聊你最喜欢的休闲方式吧！", "上午好！有什么不懂的技术问题随时问我！", "阳光正好，来杯茶聊聊你的创意项目吧！", "上午思维最活跃，要不要尝试写段新代码？", "上午好！最近有什么让你觉得开心的事吗？", "抓住上午的黄金时间，我们来头脑风暴一下！", "工作累了吧，来和我随性聊聊天解解闷！", "上午好！想看看今天有什么热门话题吗？", "用一段对话开启你充实又美好的一上午吧！"],
+      task: ["上午效率最高，抓紧推进一个重点任务吧！", "上午好！检查一下还有哪些待办没完成？", "趁着思路清晰，把上午的日程过一遍吧！", "上午过半，来清掉几个简单的待办事项！", "上午好！让我们集中精力攻克下一个目标！"],
+    },
+    中午: {
+      chat: ["午饭吃了什么好吃的？快来和我分享一下！", "中午好！午休时间来听个有趣的故事吧！", "吃饱喝足，来聊聊你下午打算怎么度过？", "中午小憩一下，顺便了解一个冷门历史故事？", "午休时刻，不如探讨一下你最近在追的剧？", "中午好！今天有什么想八卦的轻松话题吗？", "惬意的午后，来构思一下周末去哪玩吧！", "中午好！让轻松的对话帮大脑彻底放个假！", "午饭后来杯茶，我们随便唠唠嗑吧！", "中午好！今天的心情有没有阳光般灿烂？"],
+      task: ["午后小憩前，把下午的待办清单梳理好吧！", "中午好！下午有什么必须完成的日程吗？", "午休时间，顺手设置一个下午的开会提醒吧！", "中午整理一下，下午才能更高效地清空任务！", "午好！把下午要办的事项先列在备忘录里吧！"],
+    },
+    下午: {
+      chat: ["下午茶时间到了，来杯咖啡聊聊天吧！", "下午好！有什么好玩的脑筋急转弯想试吗？", "工作有点困？来和我对一段英文日常对话吧！", "下午阳光正好，来规划一下周末的远行吧！", "下午好！最近有什么新学的技能想交流？", "困意袭来，来聊点提神醒脑的硬核知识吧！", "下午好！有什么创意方案需要我来帮忙润色？", "太阳快落山了，来聊聊你晚上的安排吧！", "下午好！要不要听我讲个冷笑话提提神？", "用一段愉快的对话冲散下午的疲惫感吧！"],
+      task: ["下午状态回升，快把搁置的任务捡起来吧！", "下午好！查看一下接下来的日程提醒吧！", "距离下班还有多久？抓紧搞定一个待办事项！", "下午的冲刺开始了，清空剩余任务吧！", "下午好！把今天还没做完的事项推进一下！"],
+    },
+    晚上: {
+      chat: ["夜幕降临，今天过得还算顺利吗？", "晚上好！卸下疲惫，来聊点治愈的话题吧！", "晚餐很丰盛吧？来分享一份你的私房菜谱！", "晚上时光属于自己，想看点什么好书推荐？", "晚上好！有什么新奇的想法我们来探讨一下？", "夜色渐浓，来听我给你讲个温馨的故事吧！", "晚上好！今天有什么让你感动的小瞬间吗？", "闲适的夜晚，来一场不着边际的宇宙漫游聊天？", "晚上好！最近在自学什么有趣的课程吗？", "静谧的夜晚，有什么心事都可以和我倾诉！"],
+      task: ["晚上好！回顾一下今天哪些任务完美收官了？", "夜深前，把明天早上的重要日程先安排好吧！", "晚上好！检查一下有没有遗漏的深夜提醒？", "今晚的待办都清空了吗，准备迎接放松时刻吧！", "晚上好！花两分钟规划一下明天的待办清单吧！"],
+    },
+    深夜: {
+      chat: ["夜深了，还不睡是在想什么心事吗？", "深夜好！万籁俱寂时，最适合聊聊梦想了！", "夜猫子你好！深夜脑洞在构思什么宏大世界？", "夜深人静，来听一首能伴你入眠的白噪音吧！", "深夜好！失眠的话，我陪你读一会儿诗吧！", "夜已深，放下手机，听听我讲的睡前故事吧？", "深夜还在努力吗？要注意保护眼睛早点休息呀！", "深夜好！繁星点点，你想对宇宙说些什么？", "夜深了，卸下防备，和我随意聊聊天吧！", "夜深人静，祝你今晚能做一个甜甜的好梦！"],
+      task: ["夜深了，快设定一个明天早上的闹钟再睡吧！", "深夜好！把明天必须要做的事写在便签上吧！", "夜深了，别忘给明天的关键事项加个提醒！", "深夜抓紧时间休息，把待办留到明天再清吧！", "深夜好！检查一下明天的日程，然后安心睡吧！"],
+    },
+  };
+  // 当前时段：5-9 清晨 / 9-12 上午 / 12-14 中午 / 14-18 下午 / 18-22 晚上 / 其余 深夜
+  function currentBand(h) {
+    h = (h == null ? new Date().getHours() : h);
+    if (h >= 5 && h < 9) return '清晨';
+    if (h >= 9 && h < 12) return '上午';
+    if (h >= 12 && h < 14) return '中午';
+    if (h >= 14 && h < 18) return '下午';
+    if (h >= 18 && h < 22) return '晚上';
+    return '深夜';
   }
 
-  function pickGreeting(mode) {
-    const pool = (mode === 'task' ? TASK_GREETINGS : GREETINGS);
-    // 加权随机 + 避免连续重复
+  function pickGreeting(mode, h) {
+    const band = currentBand(h);
+    const pool = GREETING_POOLS[band] && GREETING_POOLS[band][mode === 'task' ? 'task' : 'chat'] || [];
+    // 若该时段池空，回退到全局池
+    const list = pool.length ? pool : (mode === 'task' ? TASK_GREETINGS : GREETINGS);
     let text = '';
     let guard = 0;
     do {
-      const weights = pool.map(greetingWeight);
-      const total = weights.reduce((a, b) => a + b, 0);
-      let r = Math.random() * total;
-      let idx = 0;
-      for (; idx < pool.length; idx++) {
-        r -= weights[idx];
-        if (r <= 0) break;
-      }
-      text = pool[Math.min(idx, pool.length - 1)];
+      text = list[Math.floor(Math.random() * list.length)];
       guard++;
-    } while (pool.length > 1 && text === pickGreeting.last && guard < 8);
+    } while (list.length > 1 && text === pickGreeting.last && guard < 8);
     pickGreeting.last = text;
     return text;
   }
-
   // ---------- 状态 ----------
   const STORAGE_KEY = 'geminiChat.chats';
   const state = {
@@ -301,6 +319,22 @@
   }
 
   // ---------- 视图切换 ----------
+  // 当前已展示问候对应的时段；跨时段时自动重抽刷新
+  let shownBand = null;
+
+  function refreshGreetingIfBandChanged(silent) {
+    const band = currentBand();
+    if (shownBand === null) { shownBand = band; return false; }
+    if (band === shownBand) return false;
+    shownBand = band;
+    const onWelcome = !els.welcomeView.classList.contains('hidden');
+    if (!onWelcome || state.streaming) return false;
+    const mode = state.greetMode || 'chat';
+    typeGreeting(pickGreeting(mode));
+    if (!silent) showToast('进入「' + band + '」问候');
+    return true;
+  }
+
   // 欢迎页问候语：进入欢迎页时随机抽取（重载页面也重抽）；
   // 「新对话」按钮在欢迎页上不重抽（保持当前文字），从聊天返回欢迎页则重抽
   let welcomeShown = false; // 当前这条问候是否已在屏上
@@ -318,6 +352,7 @@
 
     if (reshuffle || !welcomeShown) {
       const mode = state.greetMode || 'chat';
+      shownBand = currentBand();
       const text = pickGreeting(mode);
       welcomeShown = true;
       if (reshuffle) {
@@ -1293,6 +1328,56 @@
   }
 
   // ---------- 输入框 ----------
+  // ---------- 问候语打字机（打字机 + 退格效果，全局） ----------
+  let typeTimer = null;
+
+  // 打字机：先逐字退格删掉旧字，再逐字打出新字
+  function typeGreeting(text) {
+    const title = document.querySelector('.welcome-title');
+    if (!title) return;
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+
+    const old = title.textContent || '';
+    let i = old.length;   // 从末尾开始删
+    let out = text;
+    let j = 0;
+
+    // 光标元素
+    title.classList.add('typing');
+
+    if (old.length === 0) {
+      // 无旧内容：直接打出
+      typeTimer = setInterval(() => {
+        j++;
+        title.textContent = out.slice(0, j);
+        if (j >= out.length) {
+          clearInterval(typeTimer); typeTimer = null;
+          title.classList.remove('typing');
+        }
+      }, 55);
+      return;
+    }
+
+    // 先退格
+    typeTimer = setInterval(() => {
+      i--;
+      title.textContent = old.slice(0, Math.max(0, i));
+      if (i <= 0) {
+        clearInterval(typeTimer); typeTimer = null;
+        // 再打出
+        typeTimer = setInterval(() => {
+          j++;
+          title.textContent = out.slice(0, j);
+          if (j >= out.length) {
+            clearInterval(typeTimer); typeTimer = null;
+            title.classList.remove('typing');
+          }
+        }, 55);
+      }
+    }, 28);
+  }
+
+
   function autoResize() {
     els.input.style.height = 'auto';
     els.input.style.height = Math.min(els.input.scrollHeight, 200) + 'px';
@@ -1483,55 +1568,6 @@
       els.topbar.classList.toggle('scrolled', els.chatView.scrollTop > 4);
     });
 
-    // ---------- 问候语打字机 ----------
-  let typeTimer = null;
-
-  // 打字机：先逐字退格删掉旧字，再逐字打出新字
-  function typeGreeting(text) {
-    const title = document.querySelector('.welcome-title');
-    if (!title) return;
-    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
-
-    const old = title.textContent || '';
-    let i = old.length;   // 从末尾开始删
-    let out = text;
-    let j = 0;
-
-    // 光标元素
-    title.classList.add('typing');
-
-    if (old.length === 0) {
-      // 无旧内容：直接打出
-      typeTimer = setInterval(() => {
-        j++;
-        title.textContent = out.slice(0, j);
-        if (j >= out.length) {
-          clearInterval(typeTimer); typeTimer = null;
-          title.classList.remove('typing');
-        }
-      }, 55);
-      return;
-    }
-
-    // 先退格
-    typeTimer = setInterval(() => {
-      i--;
-      title.textContent = old.slice(0, Math.max(0, i));
-      if (i <= 0) {
-        clearInterval(typeTimer); typeTimer = null;
-        // 再打出
-        typeTimer = setInterval(() => {
-          j++;
-          title.textContent = out.slice(0, j);
-          if (j >= out.length) {
-            clearInterval(typeTimer); typeTimer = null;
-            title.classList.remove('typing');
-          }
-        }, 55);
-      }
-    }, 28);
-  }
-
   // 分段按钮（聊天 / 任务）：切换时重抽问候语并打字机呈现
     document.querySelectorAll('.seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1619,6 +1655,12 @@
     }
     renderChatList();
     els.input.focus();
+
+    // 定时检查时段变化：每 60 秒一次；从后台回来也立即检查
+    setInterval(() => refreshGreetingIfBandChanged(false), 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshGreetingIfBandChanged(false);
+    });
   }
 
   init();
