@@ -79,8 +79,17 @@ npm run deploy
 - 代理只转发到固定的 `GEMINI_API_BASE`，不会把 key 泄漏给第三方。
 - CORS：代理本身返回 `Access-Control-Allow-Origin: *`（仅影响 API 路径）；如需收紧可在 `/api/chat` 层面限制 Origin。
 
+## 模型目录与免费层用量
+
+`models.js` 保存了从 **Google AI Studio 的 Rate Limit 页面快照（2026-12-21）** 提取的 75 个模型的免费层用量数据（RPM / TPM / RPD），并用 **Gemini API 实测** 交叉校验：
+
+- 每个模型带上：显示名、API 模型 ID、用途分类、免费层限额、可用状态与不可用原因
+- 分类：对话 / 图像生成 / 音乐生成 / 语音合成 / 实时语音 / 语音转录 / 多模态 / 嵌入 / 决策 / 代理 / 其他
+- **不可用模型不可选**：已下线（API 404）、免费层无配额（RPD 0）、未在免费层提供（AI Studio 未列出）等直接标灰禁用
+- 高负载类（API 503，瞬时）不永久禁用，标注「⚠ 近期高负载」并在失败时给出「重试 / 换模型」按钮
+
 ## 默认模型说明（2026-12 实测）
 
-- `gemini-3.5-flash-lite`：新 key 可用，流式正常（默认）。
-- `gemini-2.5-flash`：新 key 已不可用（返回 404，官方提示改用 flash-lite）。
-- 页面设置里仍然可以手动填 `gemini-flash-latest` / `gemini-3.8-flash` 等其它可用模型。
+- `gemini-3.5-flash-lite`：新 key 可用，流式正常（默认）
+- `gemini-2.5-flash` / `gemini-2.5-pro` / `gemini-2.5-flash-lite`：新 key 已下线（API 404）
+- 页面底部模型 chip 或设置里的「模型」行打开**模型选择器**（按用途分类 + 免费层用量 + 不可用禁选）

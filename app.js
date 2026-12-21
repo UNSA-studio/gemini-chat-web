@@ -162,7 +162,9 @@
     settingsModal: $('settingsModal'),
     apiUrl: $('apiUrl'),
     apiKey: $('apiKey'),
-    model: $('model'),
+    modelSelectName: $('modelSelectName'),
+    modelSelectMeta: $('modelSelectMeta'),
+    modelPickerBtn: $('modelPickerBtn'),
     systemPrompt: $('systemPrompt'),
     toggleKey: $('toggleKey'),
     testBtn: $('testBtn'),
@@ -175,18 +177,23 @@
     panelTitle: $('panelTitle'),
     panelBody: $('panelBody'),
     panelBackBtn: $('panelBackBtn'),
+    modelModal: $('modelModal'),
+    modelCatTabs: $('modelCatTabs'),
+    modelList: $('modelList'),
   };
 
   // ---------- 存储 ----------
   function loadSettings() {
     let merged = Object.assign({}, DEFAULT_SETTINGS);
+    let dirty = false;
     try {
       const raw = localStorage.getItem('geminiChat.settings');
       if (raw) merged = Object.assign(merged, JSON.parse(raw));
     } catch (e) {}
-    // 迁移旧模型：新 key 上 gemini-2.x 已下线，使用官方推荐模型
+    // 迁移旧模型：新 key 上 gemini-2.x 已下线，使用官方推荐模型；同时写回存储
     const m = (merged.model || '').trim();
-    if (!m || RETIRED_MODELS.includes(m)) merged.model = DEFAULT_SETTINGS.model;
+    if (!m || RETIRED_MODELS.includes(m)) { merged.model = DEFAULT_SETTINGS.model; dirty = true; }
+    if (dirty) { try { localStorage.setItem('geminiChat.settings', JSON.stringify(merged)); } catch (e) {} }
     return merged;
   }
 
@@ -684,11 +691,23 @@
     } catch (e) {
       if (e.name === 'AbortError') {
         errMsg = '';
-      } else {
+       } else {
         errMsg = e.message || String(e);
         body.innerHTML = renderMarkdown(acc) +
-          '<div class="error-strip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;margin-top:2px"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div></div></div>';
-        body.querySelector('.error-strip div').textContent = '请求失败：' + errMsg;
+          '<div class="error-strip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;margin-top:2px"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div class="error-text"></div><div class="error-actions"><button class="err-retry" type="button">重试</button><button class="err-switch" type="button">换模型</button></div></div>';
+        const errText = body.querySelector('.error-strip .error-text');
+        errText.textContent = '请求失败：' + errMsg;
+        // 503/429 等瞬时故障：提示可重试
+        body.querySelector('.err-retry').addEventListener('click', () => {
+          const ch = currentChat();
+          if (!ch) return;
+          // 去掉末尾的失败占位消息（保留用户上一条）
+          if (ch.messages.length && ch.messages[ch.messages.length - 1].role === 'user') {
+            const last = ch.messages.pop();
+            sendMessage(last.content);
+          }
+        });
+        body.querySelector('.err-switch').addEventListener('click', openModelModal);
       }
     } finally {
       state.streaming = false;
@@ -1150,6 +1169,127 @@
     return wrap;
   }
 
+  // ---------- 模型选择器（按用途分类 + 免费层用量 + 不可用禁选） ----------
+  let activeModelCat = '全部';
+
+  function modelCategories() {
+    const list = window.GEMINI_MODELS || [];
+    const cats = [];
+    list.forEach(m => { if (!cats.includes(m.category)) cats.push(m.category); });
+    return ['全部'].concat(cats);
+  }
+
+  function openModelModal() {
+    activeModelCat = '全部';
+    renderModelTabs();
+    renderModelList();
+    els.modelModal.classList.remove('hidden');
+  }
+
+  function closeModelModal() {
+    els.modelModal.classList.add('hidden');
+  }
+
+  function renderModelTabs() {
+    els.modelCatTabs.innerHTML = '';
+    modelCategories().forEach(cat => {
+      const b = document.createElement('button');
+      b.className = 'model-cat-tab' + (cat === activeModelCat ? ' active' : '');
+      const list = window.GEMINI_MODELS || [];
+      const cnt = cat === '全部' ? list.length : list.filter(m => m.category === cat && m.available).length;
+      b.textContent = cat + ' (' + cnt + ')';
+      b.addEventListener('click', () => {
+        activeModelCat = cat;
+        renderModelTabs();
+        renderModelList();
+      });
+      els.modelCatTabs.appendChild(b);
+    });
+  }
+
+  function limitText(m) {
+    const parts = [];
+    if (m.rpd && m.rpd !== '-') parts.push('RPD ' + m.rpd);
+    if (m.rpm && m.rpm !== '-') parts.push('RPM ' + m.rpm);
+    if (m.tpm && m.tpm !== '-') parts.push('TPM ' + m.tpm);
+    return parts.join(' · ');
+  }
+
+  function renderModelList() {
+    els.modelList.innerHTML = '';
+    const all = window.GEMINI_MODELS || [];
+    const cur = (state.settings.model || '').trim() || DEFAULT_SETTINGS.model;
+
+    const showCats = activeModelCat === '全部'
+      ? modelCategories().slice(1)
+      : [activeModelCat];
+
+    showCats.forEach(cat => {
+      const items = all.filter(m => m.category === cat);
+      if (!items.length) return;
+
+      const head = document.createElement('div');
+      head.className = 'model-group-head';
+      const avail = items.filter(m => m.available).length;
+      head.textContent = cat + ' · ' + avail + ' 可用 / ' + items.length;
+      els.modelList.appendChild(head);
+
+      // 可用在前，不可用在后
+      items.slice().sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0)).forEach(m => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'model-item' + (m.id === cur ? ' current' : '') + (m.available ? '' : ' disabled');
+        row.disabled = !m.available;
+        row.setAttribute('aria-disabled', String(!m.available));
+
+        const left = document.createElement('div');
+        left.className = 'model-item-main';
+        const nm = document.createElement('div');
+        nm.className = 'model-item-name';
+        nm.textContent = m.name || m.id;
+        if (m.id !== m.name) {
+          const idd = document.createElement('span');
+          idd.className = 'model-item-id';
+          idd.textContent = ' ' + m.id;
+          nm.appendChild(idd);
+        }
+        left.appendChild(nm);
+        const lim = limitText(m);
+        const sub = document.createElement('div');
+        sub.className = 'model-item-sub';
+        sub.textContent = m.available ? (lim || '免费层可用') : ('✕ ' + (m.reason || '不可用'));
+        left.appendChild(sub);
+        if (m.available && m.warning) {
+          const w = document.createElement('div');
+          w.className = 'model-item-warn';
+          w.textContent = '⚠ ' + m.warning + '（可重试）';
+          left.appendChild(w);
+        }
+
+        const right = document.createElement('div');
+        right.className = 'model-item-right';
+        if (m.id === cur) right.textContent = '✓';
+        else if (m.available) right.textContent = '选择';
+        else right.textContent = '不可用';
+
+        row.appendChild(left);
+        row.appendChild(right);
+
+        if (m.available) {
+          row.addEventListener('click', () => {
+            state.settings.model = m.id;
+            saveSettings();
+            renderModelSelectRow();
+            updateConfigUI();
+            closeModelModal();
+            showToast('已选择 ' + m.name);
+          });
+        }
+        els.modelList.appendChild(row);
+      });
+    });
+  }
+
   // ---------- 输入框 ----------
   function autoResize() {
     els.input.style.height = 'auto';
@@ -1170,11 +1310,23 @@
   function openSettings() {
     els.apiUrl.value = state.settings.apiUrl;
     els.apiKey.value = state.settings.apiKey;
-    els.model.value = state.settings.model;
     els.systemPrompt.value = state.settings.systemPrompt;
     els.settingsStatus.textContent = '';
     els.settingsStatus.className = 'settings-status';
+    renderModelSelectRow();
     els.settingsModal.classList.remove('hidden');
+  }
+
+  function renderModelSelectRow() {
+    const id = (state.settings.model || '').trim() || DEFAULT_SETTINGS.model;
+    const models = window.GEMINI_MODELS || [];
+    const mm = models.find(x => x.id === id);
+    if (els.modelSelectName) els.modelSelectName.textContent = mm ? mm.name : id;
+    if (els.modelSelectMeta) {
+      if (!mm) { els.modelSelectMeta.textContent = id; return; }
+      const lim = [mm.rpm && mm.rpm !== '-' ? 'RPM ' + mm.rpm : '', mm.rpd && mm.rpd !== '-' ? 'RPD ' + mm.rpd : ''].filter(Boolean).join(' · ');
+      els.modelSelectMeta.textContent = mm.category + (lim ? ' · ' + lim : '') + (mm.available ? '' : ' · 不可用');
+    }
   }
 
   function closeSettings() {
@@ -1191,9 +1343,9 @@
   function readSettingsForm() {
     state.settings.apiUrl = els.apiUrl.value.trim();
     state.settings.apiKey = els.apiKey.value.trim();
-    state.settings.model = els.model.value.trim();
     state.settings.systemPrompt = els.systemPrompt.value.trim();
     saveSettings();
+    renderModelSelectRow();
   }
 
   function setStatus(msg, type) {
@@ -1237,7 +1389,7 @@
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model: els.model.value.trim() || 'gemini-3.5-flash-lite',
+          model: (state.settings.model || '').trim() || DEFAULT_SETTINGS.model,
           messages: [{ role: 'user', content: 'ping' }],
           max_tokens: 5,
           stream: false,
@@ -1280,9 +1432,17 @@
       el.addEventListener('click', closeSettings);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !els.settingsModal.classList.contains('hidden')) {
-        closeSettings();
+      if (e.key === 'Escape') {
+        if (!els.modelModal.classList.contains('hidden')) { closeModelModal(); return; }
+        if (!els.settingsModal.classList.contains('hidden')) closeSettings();
       }
+    });
+
+    // 模型选择器：点「模型」行 / 底部 model pill 打开
+    if (els.modelPickerBtn) els.modelPickerBtn.addEventListener('click', openModelModal);
+    els.modelPill.addEventListener('click', openModelModal);
+    els.modelModal.querySelectorAll('[data-close-model]').forEach(el => {
+      el.addEventListener('click', closeModelModal);
     });
 
     els.toggleKey.addEventListener('click', () => {

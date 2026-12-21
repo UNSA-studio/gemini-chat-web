@@ -12,7 +12,7 @@ const ROOT = __dirname;
 const PUBLIC = join(ROOT, 'public');
 
 // 需要同步到 public 的顶层条目（目录或文件）
-const ENTRIES = ['index.html', 'style.css', 'app.js', 'vendor'];
+const ENTRIES = ['index.html', 'style.css', 'app.js', 'models.js', 'vendor'];
 
 // 明确排除的路径
 const EXCLUDE = [];
